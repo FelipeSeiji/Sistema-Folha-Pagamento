@@ -10,6 +10,9 @@
       },
       {
         "name": "HR"
+      },
+      {
+        "name": "COMPANY_ADMIN"
       }
     ]
   },
