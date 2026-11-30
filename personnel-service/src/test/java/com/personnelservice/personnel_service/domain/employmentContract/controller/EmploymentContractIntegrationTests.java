@@ -127,6 +127,7 @@ class EmploymentContractIntegrationTests {
                 """, java.time.LocalDate.class, contract)).isEqualTo(java.time.LocalDate.parse("2026-03-31"));
 
             var deactivate = HttpRequest.newBuilder(uri("/job-position/" + position))
+                .header("Authorization", "Bearer hr")
                 .timeout(Duration.ofSeconds(10)).DELETE().build();
             assertThat(client.send(deactivate, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(204);
             assertThat(post(client, "/employment-contract",

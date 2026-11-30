@@ -99,7 +99,8 @@ class PersonnelJwtSecurityTests {
         var routes = List.of("/internal/payroll-input?companyId=" + company + "&period=" + period,
             "/internal/employment-contract/" + contract + "/company");
 
-        for (String route : List.of("/department", "/department/" + UUID.randomUUID(), "/company", "/company/" + UUID.randomUUID())) {
+        for (String route : List.of("/department", "/department/" + UUID.randomUUID(), "/company", "/company/" + UUID.randomUUID(),
+                "/job-position", "/job-position/" + UUID.randomUUID())) {
             assertThat(status(route, null)).isEqualTo(401);
             for (String invalid : new String[] {badSignature, wrongIssuer, wrongAudience, expired, withoutExpiry, "malformed"}) {
                 assertThat(status(route, invalid)).isEqualTo(401);
