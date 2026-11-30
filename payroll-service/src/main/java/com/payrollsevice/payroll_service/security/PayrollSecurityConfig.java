@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import jakarta.servlet.DispatcherType;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -32,8 +34,7 @@ public class PayrollSecurityConfig {
     @Bean
     SecurityFilterChain financeSecurity(HttpSecurity http) {
         var paths = PathPatternRequestMatcher.withDefaults();
-        return http
-            .securityMatcher(new OrRequestMatcher(
+        var financeRoutes = new OrRequestMatcher(
                 paths.matcher("/attendance-summary"), paths.matcher("/attendance-summary/{id}"),
                 paths.matcher("/rubric"), paths.matcher("/rubric/{id}"),
                 paths.matcher("/payroll/*/finance-report"), paths.matcher("/payroll/*/finance-report.csv"),
@@ -50,10 +51,14 @@ public class PayrollSecurityConfig {
                 paths.matcher(HttpMethod.GET, "/payslip"), paths.matcher(HttpMethod.GET, "/payslip/{id}"),
                 paths.matcher(HttpMethod.HEAD, "/payslip"), paths.matcher(HttpMethod.HEAD, "/payslip/{id}"),
                 paths.matcher(HttpMethod.GET, "/payslip/{id}/document"),
-                paths.matcher(HttpMethod.HEAD, "/payslip/{id}/document")))
+                paths.matcher(HttpMethod.HEAD, "/payslip/{id}/document"));
+        return http
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .csrf(AbstractHttpConfigurer::disable)
-            .authorizeHttpRequests(requests -> requests.anyRequest().hasRole("FINANCE"))
+            .authorizeHttpRequests(requests -> requests
+                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                .requestMatchers(financeRoutes).hasRole("FINANCE")
+                .anyRequest().denyAll())
             .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(financeRoleConverter())))
             .build();
     }
