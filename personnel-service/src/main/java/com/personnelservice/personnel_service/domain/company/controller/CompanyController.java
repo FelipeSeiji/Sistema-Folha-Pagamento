@@ -7,6 +7,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.data.web.PagedModel;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -42,27 +44,29 @@ public class CompanyController {
 
     @GetMapping
     public PagedModel<CompanyDtos.Response> list(
+        @AuthenticationPrincipal Jwt principal,
         @PageableDefault(size = 20, sort = "id") Pageable pageable
     ) {
-        return new PagedModel<>(companyService.list(pageable));
+        return new PagedModel<>(companyService.list(principal, pageable));
     }
 
     @PutMapping("/{id}")
     public CompanyDtos.Response update(
+        @AuthenticationPrincipal Jwt principal,
         @PathVariable("id") UUID id,
         @Valid @RequestBody CompanyDtos.UpdateRequest request
     ) {
-        return companyService.update(id, request);
+        return companyService.update(principal, id, request);
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deactivate(@PathVariable("id") UUID id) {
-        companyService.deactivate(id);
+    public ResponseEntity<Void> deactivate(@AuthenticationPrincipal Jwt principal, @PathVariable("id") UUID id) {
+        companyService.deactivate(principal, id);
         return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/{id}")
-    public CompanyDtos.Response findById(@PathVariable("id") UUID id) {
-        return companyService.findById(id);
+    public CompanyDtos.Response findById(@AuthenticationPrincipal Jwt principal, @PathVariable("id") UUID id) {
+        return companyService.findById(principal, id);
     }
 }

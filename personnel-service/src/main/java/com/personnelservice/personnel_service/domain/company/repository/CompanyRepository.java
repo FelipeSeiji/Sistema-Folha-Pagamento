@@ -1,5 +1,6 @@
 package com.personnelservice.personnel_service.domain.company.repository;
 
+import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -14,7 +15,7 @@ import jakarta.persistence.LockModeType;
 
 public interface CompanyRepository extends JpaRepository<Company, UUID> {
     boolean existsByCnpj(String cnpj);
-    Page<Company> findByActiveTrue(Pageable pageable);
+    Page<Company> findByIdInAndActiveTrue(Collection<UUID> companyIds, Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Company> findLockedById(UUID id);
