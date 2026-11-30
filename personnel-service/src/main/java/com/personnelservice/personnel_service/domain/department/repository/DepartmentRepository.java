@@ -1,5 +1,6 @@
 package com.personnelservice.personnel_service.domain.department.repository;
 
+import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -14,7 +15,7 @@ import jakarta.persistence.LockModeType;
 
 public interface DepartmentRepository extends JpaRepository<Department, UUID> {
     Page<Department> findByCompanyIdAndActiveTrue(UUID companyId, Pageable pageable);
-    Page<Department> findByActiveTrue(Pageable pageable);
+    Page<Department> findByCompanyIdInAndActiveTrue(Collection<UUID> companyIds, Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Department> findLockedById(UUID id);
