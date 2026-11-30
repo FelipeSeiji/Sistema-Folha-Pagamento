@@ -42,7 +42,7 @@ public class PersonnelSecurityConfig {
                 .access(allOf(hasRole("HR"), hasRole("COMPANY_ADMIN")))
                 .requestMatchers("/company", "/company/**").hasRole("HR")
                 .requestMatchers("/employment-contract", "/employment-contract/**", "/salary-history", "/salary-history/**",
-                    "/department", "/department/**")
+                    "/department", "/department/**", "/job-position", "/job-position/**")
                 .hasRole("HR")
                 .anyRequest().permitAll())
             .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(personnelAuthorities())))
