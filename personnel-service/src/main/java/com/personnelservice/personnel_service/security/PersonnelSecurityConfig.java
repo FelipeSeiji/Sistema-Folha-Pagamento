@@ -8,6 +8,8 @@ import java.util.Collection;
 import java.util.Map;
 import java.util.Objects;
 
+import jakarta.servlet.DispatcherType;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -36,6 +38,7 @@ public class PersonnelSecurityConfig {
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .csrf(AbstractHttpConfigurer::disable)
             .authorizeHttpRequests(requests -> requests
+                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 .requestMatchers("/internal/payroll-input", "/internal/employment-contract/{id}/company")
                 .hasAuthority("SCOPE_personnel.payroll.read")
                 .requestMatchers(HttpMethod.POST, "/company", "/company/")
@@ -45,7 +48,7 @@ public class PersonnelSecurityConfig {
                     "/department", "/department/**", "/job-position", "/job-position/**",
                     "/employee", "/employee/**")
                 .hasRole("HR")
-                .anyRequest().permitAll())
+                .anyRequest().denyAll())
             .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(personnelAuthorities())))
             .build();
     }
