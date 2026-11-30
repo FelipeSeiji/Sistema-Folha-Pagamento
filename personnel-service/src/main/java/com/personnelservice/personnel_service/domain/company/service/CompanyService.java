@@ -8,6 +8,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.server.ResponseStatusException;
@@ -15,6 +16,8 @@ import org.springframework.web.server.ResponseStatusException;
 import com.personnelservice.personnel_service.domain.company.dto.CompanyDtos;
 import com.personnelservice.personnel_service.domain.company.model.Company;
 import com.personnelservice.personnel_service.domain.company.repository.CompanyRepository;
+
+import com.personnelservice.personnel_service.security.PersonnelCompanyAccess;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -45,12 +48,13 @@ public class CompanyService {
     }
 
     @Transactional(readOnly = true)
-    public Page<CompanyDtos.Response> list(Pageable pageable) {
-        return companyRepository.findByActiveTrue(pageable).map(CompanyDtos.Response::from);
+    public Page<CompanyDtos.Response> list(Jwt principal, Pageable pageable) {
+        return companyRepository.findByIdInAndActiveTrue(PersonnelCompanyAccess.companyIds(principal), pageable).map(CompanyDtos.Response::from);
     }
 
     @Transactional
-    public CompanyDtos.Response update(UUID id, @NotNull @Valid CompanyDtos.UpdateRequest request) {
+    public CompanyDtos.Response update(Jwt principal, UUID id, @NotNull @Valid CompanyDtos.UpdateRequest request) {
+        PersonnelCompanyAccess.require(principal, id);
         Company company = lockCompany(id);
         if (!company.isActive()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Inactive records cannot be updated.");
@@ -60,7 +64,8 @@ public class CompanyService {
     }
 
     @Transactional
-    public void deactivate(UUID id) {
+    public void deactivate(Jwt principal, UUID id) {
+        PersonnelCompanyAccess.require(principal, id);
         lockCompany(id).setActive(false);
     }
 
@@ -70,7 +75,8 @@ public class CompanyService {
     }
 
     @Transactional(readOnly = true)
-    public CompanyDtos.Response findById(UUID id) {
+    public CompanyDtos.Response findById(Jwt principal, UUID id) {
+        PersonnelCompanyAccess.require(principal, id);
         return CompanyDtos.Response.from(requireCompany(id));
     }
 
