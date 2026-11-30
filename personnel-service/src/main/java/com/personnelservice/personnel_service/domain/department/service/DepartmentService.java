@@ -5,6 +5,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -15,6 +16,8 @@ import com.personnelservice.personnel_service.domain.department.dto.DepartmentDt
 import com.personnelservice.personnel_service.domain.department.model.Department;
 import com.personnelservice.personnel_service.domain.department.repository.DepartmentRepository;
 
+import com.personnelservice.personnel_service.security.PersonnelCompanyAccess;
+
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -24,7 +27,8 @@ public class DepartmentService {
     private final CompanyRepository companyRepository;
 
     @Transactional
-    public DepartmentDtos.Response create(DepartmentDtos.Request request) {
+    public DepartmentDtos.Response create(Jwt principal, DepartmentDtos.Request request) {
+        PersonnelCompanyAccess.require(principal, request.companyId());
         Company company = companyRepository.findLockedById(request.companyId())
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Company not found."));
         if (!company.isActive()) {
@@ -35,16 +39,20 @@ public class DepartmentService {
     }
 
     @Transactional(readOnly = true)
-    public Page<DepartmentDtos.Response> list(UUID companyId, Pageable pageable) {
+    public Page<DepartmentDtos.Response> list(Jwt principal, UUID companyId, Pageable pageable) {
+        if (companyId != null) {
+            PersonnelCompanyAccess.require(principal, companyId);
+        }
         var departments = companyId == null
-            ? departmentRepository.findByActiveTrue(pageable)
+            ? departmentRepository.findByCompanyIdInAndActiveTrue(PersonnelCompanyAccess.companyIds(principal), pageable)
             : departmentRepository.findByCompanyIdAndActiveTrue(companyId, pageable);
         return departments.map(DepartmentDtos.Response::from);
     }
 
     @Transactional
-    public DepartmentDtos.Response update(UUID id, DepartmentDtos.UpdateRequest request) {
+    public DepartmentDtos.Response update(Jwt principal, UUID id, DepartmentDtos.UpdateRequest request) {
         Department department = lockDepartment(id);
+        PersonnelCompanyAccess.require(principal, department.getCompany().getId());
         if (!department.isActive()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Inactive records cannot be updated.");
         }
@@ -53,8 +61,10 @@ public class DepartmentService {
     }
 
     @Transactional
-    public void deactivate(UUID id) {
-        lockDepartment(id).setActive(false);
+    public void deactivate(Jwt principal, UUID id) {
+        Department department = lockDepartment(id);
+        PersonnelCompanyAccess.require(principal, department.getCompany().getId());
+        department.setActive(false);
     }
 
     private Department lockDepartment(UUID id) {
@@ -63,8 +73,10 @@ public class DepartmentService {
     }
 
     @Transactional(readOnly = true)
-    public DepartmentDtos.Response findById(UUID id) {
-        return DepartmentDtos.Response.from(requireDepartment(id));
+    public DepartmentDtos.Response findById(Jwt principal, UUID id) {
+        Department department = requireDepartment(id);
+        PersonnelCompanyAccess.require(principal, department.getCompany().getId());
+        return DepartmentDtos.Response.from(department);
     }
 
     private Department requireDepartment(UUID id) {
