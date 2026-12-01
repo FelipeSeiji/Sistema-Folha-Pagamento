@@ -15,6 +15,8 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import javax.sql.DataSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -28,9 +30,20 @@ import com.payrollsevice.payroll_service.outbox.repository.PayrollOutboxReposito
 
 import tools.jackson.databind.json.JsonMapper;
 
-@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:outbox-publisher;MODE=PostgreSQL")
+@SpringBootTest(properties = "spring.datasource.url=${PAYROLL_TEST_OUTBOX_JDBC_URL:jdbc:h2:mem:outbox-publisher;MODE=PostgreSQL}")
 @ActiveProfiles("test")
 class PayrollOutboxPublisherTests {
+    @Autowired
+    private DataSource dataSource;
+
+    @Test
+    @EnabledIfSystemProperty(named = "payroll.test.require-postgres", matches = "true")
+    void usesPostgresForOutboxPersistence() throws Exception {
+        try (var connection = dataSource.getConnection()) {
+            assertThat(connection.getMetaData().getDatabaseProductName()).isEqualTo("PostgreSQL");
+        }
+    }
+
     @Autowired
     private PayrollOutboxRepository repository;
 
