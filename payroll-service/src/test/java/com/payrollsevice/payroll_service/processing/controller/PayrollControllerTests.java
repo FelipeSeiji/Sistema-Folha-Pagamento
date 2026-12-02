@@ -193,7 +193,8 @@ class PayrollControllerTests {
         UUID overtime = createRubric(companyId, "OVERTIME", RubricType.EARNING);
         UUID absence = createRubric(companyId, "ABSENCE", RubricType.DEDUCTION);
         var request = new PayrollDtos.CalculationRequest(salary, overtime, absence,
-            createRubric(companyId, "INSS", RubricType.DEDUCTION), new BigDecimal("1.50"));
+            createRubric(companyId, "INSS", RubricType.DEDUCTION),
+            createRubric(companyId, "IRRF", RubricType.DEDUCTION), month.atEndOfMonth(), new BigDecimal("1.50"));
         jdbc.update("UPDATE tb_rubric SET subject_to_inss = true WHERE id IN (?, ?, ?)", salary, overtime, absence);
         String route = "/payroll/{id}/calculation-preview";
         RestClient finance = financeClient(payroll.id());
@@ -232,7 +233,7 @@ class PayrollControllerTests {
             assertThat(payslip.totalDeductions()).isEqualByComparingTo("148.74");
             assertThat(payslip.netPay()).isEqualByComparingTo("1602.26");
             assertThat(payslip.items()).extracting(PayslipDtos.ItemResponse::rubricId)
-                .containsExactly(salary, overtime, absence, request.inssRubricId());
+                .containsExactly(salary, overtime, absence, request.inssRubricId(), request.irrfRubricId());
         });
         assertThat(repository.findById(payroll.id()).orElseThrow().getStatus()).isEqualTo(PayrollStatus.DRAFT);
         var calculated = financeClient(payroll.id()).post().uri("/payroll/{id}/calculate", payroll.id()).body(request)
@@ -247,7 +248,7 @@ class PayrollControllerTests {
             assertThat(persisted.inssCalculation()).isEqualTo(preview[0].inssCalculation());
             assertThat(persisted.inssCalculation().remunerationBase()).isEqualByComparingTo("1734.00");
             assertThat(persisted.items()).extracting(PayslipDtos.ItemResponse::rubricId)
-                .containsExactly(salary, overtime, absence, request.inssRubricId());
+                .containsExactly(salary, overtime, absence, request.inssRubricId(), request.irrfRubricId());
         });
         assertThat(repository.findById(payroll.id()).orElseThrow().getStatus()).isEqualTo(PayrollStatus.CALCULATED);
         assertThat(financeClient(payroll.id()).post().uri("/payroll/{id}/calculate", payroll.id()).body(request)
@@ -829,7 +830,8 @@ class PayrollControllerTests {
             createRubric(companyId, "SALARY", RubricType.EARNING),
             createRubric(companyId, "OVERTIME", RubricType.EARNING),
             createRubric(companyId, "ABSENCE", RubricType.DEDUCTION),
-            createRubric(companyId, "INSS", RubricType.DEDUCTION), new BigDecimal("1.50"));
+            createRubric(companyId, "INSS", RubricType.DEDUCTION),
+            createRubric(companyId, "IRRF", RubricType.DEDUCTION), month.atEndOfMonth(), new BigDecimal("1.50"));
         return new CalculationFixture(payroll.id(), contracts.getFirst().contractId(), contracts.getLast().contractId(),
             request);
     }
