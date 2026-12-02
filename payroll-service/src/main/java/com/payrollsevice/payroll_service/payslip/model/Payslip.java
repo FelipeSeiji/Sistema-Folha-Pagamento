@@ -6,6 +6,7 @@ import java.util.UUID;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import com.payrollsevice.payroll_service.irrf.IrrfCalculation;
+import com.payrollsevice.payroll_service.fgts.FgtsCalculation;
 import com.payrollsevice.payroll_service.processing.model.Payroll;
 import com.payrollsevice.payroll_service.inss.InssCalculation;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -62,6 +63,10 @@ public class Payslip {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "irrf_calculation")
     private IrrfCalculation irrfCalculation;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "fgts_calculation")
+    private FgtsCalculation fgtsCalculation;
 
     private UUID irrfCompanyId;
     private UUID irrfEmployeeId;
