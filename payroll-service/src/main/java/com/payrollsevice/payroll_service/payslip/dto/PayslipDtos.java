@@ -2,6 +2,7 @@ package com.payrollsevice.payroll_service.payslip.dto;
 
 import java.util.List;
 import com.payrollsevice.payroll_service.inss.InssCalculation;
+import com.payrollsevice.payroll_service.irrf.IrrfCalculation;
 import java.util.UUID;
 import java.math.BigDecimal;
 
@@ -47,23 +48,25 @@ public final class PayslipDtos {
 
     public record Response(
         UUID id, UUID payrollId, UUID contractId, BigDecimal appliedBaseSalary,
-        BigDecimal totalEarnings, BigDecimal totalDeductions, BigDecimal netPay, List<ItemResponse> items, InssCalculation inssCalculation
+        BigDecimal totalEarnings, BigDecimal totalDeductions, BigDecimal netPay, List<ItemResponse> items, InssCalculation inssCalculation,
+        IrrfCalculation irrfCalculation
     ) {
         public static Response from(Payslip entity) {
             return new Response(entity.getId(), entity.getPayroll().getId(), entity.getContractId(),
                 entity.getAppliedBaseSalary(), entity.getTotalEarnings(), entity.getTotalDeductions(), entity.getNetPay(),
-                entity.getItems().stream().map(ItemResponse::from).toList(), entity.getInssCalculation());
+                entity.getItems().stream().map(ItemResponse::from).toList(), entity.getInssCalculation(), entity.getIrrfCalculation());
         }
     }
 
     public record Preview(
         UUID contractId, BigDecimal appliedBaseSalary, BigDecimal totalEarnings,
-        BigDecimal totalDeductions, BigDecimal netPay, List<ItemResponse> items, InssCalculation inssCalculation
+        BigDecimal totalDeductions, BigDecimal netPay, List<ItemResponse> items, InssCalculation inssCalculation,
+        IrrfCalculation irrfCalculation
     ) {
         public static Preview from(Payslip calculated) {
             return new Preview(calculated.getContractId(), calculated.getAppliedBaseSalary(),
                 calculated.getTotalEarnings(), calculated.getTotalDeductions(), calculated.getNetPay(),
-                calculated.getItems().stream().map(ItemResponse::from).toList(), calculated.getInssCalculation());
+                calculated.getItems().stream().map(ItemResponse::from).toList(), calculated.getInssCalculation(), calculated.getIrrfCalculation());
         }
     }
 

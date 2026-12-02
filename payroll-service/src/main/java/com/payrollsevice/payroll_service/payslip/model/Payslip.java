@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import com.payrollsevice.payroll_service.irrf.IrrfCalculation;
 import com.payrollsevice.payroll_service.processing.model.Payroll;
 import com.payrollsevice.payroll_service.inss.InssCalculation;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -56,6 +58,14 @@ public class Payslip {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "inss_calculation")
     private InssCalculation inssCalculation;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "irrf_calculation")
+    private IrrfCalculation irrfCalculation;
+
+    private UUID irrfCompanyId;
+    private UUID irrfEmployeeId;
+    private LocalDate irrfPaymentMonth;
 
     @ElementCollection
     @CollectionTable(name = "TB_PAYSLIP_ITEM", joinColumns = @JoinColumn(name = "payslip_id", nullable = false))

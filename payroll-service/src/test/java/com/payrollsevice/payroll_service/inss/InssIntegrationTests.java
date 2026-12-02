@@ -49,7 +49,8 @@ class InssIntegrationTests {
         assertThat(saved.getInssCalculation()).isEqualTo(preview.inssCalculation());
         assertThat(saved.getInssCalculation().tableVersion()).isEqualTo("MPS_MF_13_2026");
         assertThat(saved.getInssCalculation().brackets()).hasSize(4);
-        assertThat(result.items().getLast().amount()).isEqualByComparingTo("252.18");
+        assertThat(result.items()).filteredOn(item -> item.rubricId().equals(fixture.request().inssRubricId()))
+            .singleElement().satisfies(item -> assertThat(item.amount()).isEqualByComparingTo("252.18"));
         assertThat(saved.getNetPay()).isEqualByComparingTo(preview.netPay());
     }
 
@@ -127,7 +128,8 @@ class InssIntegrationTests {
         var request = new CalculationRequest(rubric(company, "SALARY", RubricType.EARNING, salaryIncidence),
             rubric(company, "OVERTIME", RubricType.EARNING, overtimeIncidence),
             rubric(company, "ABSENCE", RubricType.DEDUCTION, absenceIncidence),
-            rubric(company, "INSS", RubricType.DEDUCTION, false), new BigDecimal("1.50"));
+            rubric(company, "INSS", RubricType.DEDUCTION, false),
+            rubric(company, "IRRF", RubricType.DEDUCTION, false), period.atEndOfMonth(), new BigDecimal("1.50"));
         var principal = Jwt.withTokenValue("test").header("alg", "RS256").subject("finance")
             .claim("company_ids", List.of(company.toString())).build();
         return new Fixture(payroll, request, principal);

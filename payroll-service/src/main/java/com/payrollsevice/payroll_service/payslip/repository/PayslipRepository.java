@@ -1,6 +1,7 @@
 package com.payrollsevice.payroll_service.payslip.repository;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -19,6 +20,9 @@ import jakarta.persistence.LockModeType;
 
 public interface PayslipRepository extends JpaRepository<Payslip, UUID> {
     List<Payslip> findByPayrollId(UUID payrollId);
+
+    boolean existsByIrrfCompanyIdAndIrrfEmployeeIdAndIrrfPaymentMonthAndPayrollIdNot(
+        UUID companyId, UUID employeeId, LocalDate paymentMonth, UUID payrollId);
 
     Page<Payslip> findByPayrollCompanyIdIn(Collection<UUID> companyIds, Pageable pageable);
 
