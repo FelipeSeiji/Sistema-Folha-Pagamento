@@ -35,11 +35,14 @@ import com.payrollsevice.payroll_service.security.PayrollCompanyAccess;
 import lombok.RequiredArgsConstructor;
 import com.payrollsevice.payroll_service.inss.InssCalculator;
 import com.payrollsevice.payroll_service.inss.InssTable;
+import com.payrollsevice.payroll_service.irrf.IrrfCalculator;
+import com.payrollsevice.payroll_service.irrf.IrrfTable;
 
 @Service
 @RequiredArgsConstructor
 public class RegularPayrollCalculator {
     private final InssCalculator inssCalculator;
+    private final IrrfCalculator irrfCalculator;
     private final PayrollRepository payrollRepository;
     private final PayslipRepository payslipRepository;
     private final AttendanceSummaryRepository attendanceRepository;
@@ -73,9 +76,10 @@ public class RegularPayrollCalculator {
             return List.of();
         }
 
-        var rubricIds = List.of(request.salaryRubricId(), request.overtimeRubricId(), request.absenceRubricId(), request.inssRubricId());
+        var rubricIds = List.of(request.salaryRubricId(), request.overtimeRubricId(), request.absenceRubricId(),
+            request.inssRubricId(), request.irrfRubricId());
         if (rubricIds.stream().distinct().count() != rubricIds.size()) {
-            throw invalid("Calculation requires four distinct rubrics.");
+            throw invalid("Calculation requires five distinct rubrics.");
         }
         var rubrics = rubricRepository.findAllById(rubricIds).stream()
             .collect(Collectors.toMap(Rubric::getId, Function.identity()));
@@ -86,6 +90,14 @@ public class RegularPayrollCalculator {
         if (inss.isSubjectToInss() || inss.isSubjectToIrrf() || inss.isSubjectToFgts()) {
             throw invalid("The INSS deduction rubric must not generate tax bases.");
         }
+        Rubric irrf = requireRubric(rubrics, request.irrfRubricId(), payroll.getCompanyId(), RubricType.DEDUCTION);
+        if (irrf.isSubjectToInss() || irrf.isSubjectToIrrf() || irrf.isSubjectToFgts()) {
+            throw invalid("The IRRF deduction rubric must not generate tax bases.");
+        }
+        if (request.paymentDate().isBefore(payroll.getPeriod())) {
+            throw invalid("Payment date cannot precede the payroll competence.");
+        }
+        var irrfTable = irrfCalculator.requireTable(request.paymentDate());
         if (contracts.stream().map(Contract::employeeId).distinct().count() != contracts.size()) {
             throw invalid("Multiple contracts for the same employee require consolidated INSS calculation.");
         }
@@ -95,17 +107,21 @@ public class RegularPayrollCalculator {
             .collect(Collectors.toMap(AttendanceSummary::getContractId, Function.identity()));
 
         return contracts.stream().map(contract -> {
+            if (payslipRepository.existsByIrrfCompanyIdAndIrrfEmployeeIdAndIrrfPaymentMonthAndPayrollIdNot(
+                    payroll.getCompanyId(), contract.employeeId(), request.paymentDate().withDayOfMonth(1), payroll.getId())) {
+                throw invalid("Another payroll exists for this employee and payment month; accumulated IRRF is not supported.");
+            }
             AttendanceSummary summary = attendance.get(contract.contractId());
             if (summary == null) {
                 throw invalid("Attendance summary is missing for contract " + contract.contractId() + ".");
             }
-            return calculate(payroll, contract, summary, salary, overtime, absence, inss, table, request.overtimeMultiplier());
+            return calculate(payroll, contract, summary, salary, overtime, absence, inss, irrf, table, irrfTable, request);
         }).toList();
     }
 
     private Payslip calculate(Payroll payroll, Contract contract, AttendanceSummary attendance,
-                                     Rubric salary, Rubric overtime, Rubric absence, Rubric inss,
-                                     InssTable table, BigDecimal multiplier) {
+                                     Rubric salary, Rubric overtime, Rubric absence, Rubric inss, Rubric irrf,
+                                     InssTable table, IrrfTable irrfTable, CalculationRequest request) {
         long activeDays = ChronoUnit.DAYS.between(contract.periodStart(), contract.periodEnd()) + 1;
         BigDecimal salaryDays = contract.salaryPeriods().stream()
             .map(segment -> segment.salary().multiply(
@@ -119,7 +135,7 @@ public class RegularPayrollCalculator {
         }
 
         BigDecimal overtimePay = divideMoney(
-            salaryDays.multiply(BigDecimal.valueOf(attendance.getOvertimeMinutes())).multiply(multiplier), averageDivisor);
+            salaryDays.multiply(BigDecimal.valueOf(attendance.getOvertimeMinutes())).multiply(request.overtimeMultiplier()), averageDivisor);
         BigDecimal absenceDeduction = divideMoney(
             salaryDays.multiply(BigDecimal.valueOf(attendance.getAbsenceMinutes())), averageDivisor);
 
@@ -148,7 +164,20 @@ public class RegularPayrollCalculator {
         payslip.setInssCalculation(contribution);
         payslip.getItems().add(new PayslipDtos.ItemRequest(inss.getId(), contribution.contributionBase(),
             contribution.amount()).toItem(inss));
-        BigDecimal deductions = absenceDeduction.add(contribution.amount());
+        BigDecimal taxableIncome = (salary.isSubjectToIrrf() ? base : BigDecimal.ZERO)
+            .add(overtime.isSubjectToIrrf() ? overtimePay : BigDecimal.ZERO)
+            .subtract(absence.isSubjectToIrrf() ? absenceDeduction : BigDecimal.ZERO);
+        var incomeTax = irrfCalculator.calculate(taxableIncome, contribution.amount(), request.paymentDate(), irrfTable);
+        payslip.setIrrfCalculation(incomeTax);
+        payslip.setIrrfCompanyId(payroll.getCompanyId());
+        payslip.setIrrfEmployeeId(contract.employeeId());
+        payslip.setIrrfPaymentMonth(request.paymentDate().withDayOfMonth(1));
+        payslip.getItems().add(new PayslipDtos.ItemRequest(irrf.getId(), null,
+            incomeTax.amount()).toItem(irrf));
+        BigDecimal deductions = absenceDeduction.add(contribution.amount()).add(incomeTax.amount());
+        if (deductions.precision() > 19) {
+            throw invalid("Calculated deductions exceed the supported range.");
+        }
         payslip.setTotalEarnings(earnings);
         payslip.setTotalDeductions(deductions);
         payslip.setNetPay(earnings.subtract(deductions));

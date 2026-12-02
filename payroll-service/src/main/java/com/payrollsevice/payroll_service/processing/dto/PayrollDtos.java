@@ -2,6 +2,7 @@ package com.payrollsevice.payroll_service.processing.dto;
 
 import java.math.BigDecimal;
 import java.time.YearMonth;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -26,6 +27,8 @@ public final class PayrollDtos {
         @NotNull UUID overtimeRubricId,
         @NotNull UUID absenceRubricId,
         @NotNull UUID inssRubricId,
+        @NotNull UUID irrfRubricId,
+        @NotNull LocalDate paymentDate,
         @NotNull @DecimalMin("1") @Digits(integer = 3, fraction = 4) BigDecimal overtimeMultiplier
     ) {
     }
