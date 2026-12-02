@@ -25,6 +25,7 @@ public final class PayrollDtos {
         @NotNull UUID salaryRubricId,
         @NotNull UUID overtimeRubricId,
         @NotNull UUID absenceRubricId,
+        @NotNull UUID inssRubricId,
         @NotNull @DecimalMin("1") @Digits(integer = 3, fraction = 4) BigDecimal overtimeMultiplier
     ) {
     }

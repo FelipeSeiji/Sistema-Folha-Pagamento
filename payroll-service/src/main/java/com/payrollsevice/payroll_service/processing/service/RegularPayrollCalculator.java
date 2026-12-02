@@ -33,10 +33,13 @@ import com.payrollsevice.payroll_service.rubric.repository.RubricRepository;
 import com.payrollsevice.payroll_service.security.PayrollCompanyAccess;
 
 import lombok.RequiredArgsConstructor;
+import com.payrollsevice.payroll_service.inss.InssCalculator;
+import com.payrollsevice.payroll_service.inss.InssTable;
 
 @Service
 @RequiredArgsConstructor
 public class RegularPayrollCalculator {
+    private final InssCalculator inssCalculator;
     private final PayrollRepository payrollRepository;
     private final PayslipRepository payslipRepository;
     private final AttendanceSummaryRepository attendanceRepository;
@@ -70,15 +73,23 @@ public class RegularPayrollCalculator {
             return List.of();
         }
 
-        var rubricIds = List.of(request.salaryRubricId(), request.overtimeRubricId(), request.absenceRubricId());
+        var rubricIds = List.of(request.salaryRubricId(), request.overtimeRubricId(), request.absenceRubricId(), request.inssRubricId());
         if (rubricIds.stream().distinct().count() != rubricIds.size()) {
-            throw invalid("Calculation requires three distinct rubrics.");
+            throw invalid("Calculation requires four distinct rubrics.");
         }
         var rubrics = rubricRepository.findAllById(rubricIds).stream()
             .collect(Collectors.toMap(Rubric::getId, Function.identity()));
         Rubric salary = requireRubric(rubrics, request.salaryRubricId(), payroll.getCompanyId(), RubricType.EARNING);
         Rubric overtime = requireRubric(rubrics, request.overtimeRubricId(), payroll.getCompanyId(), RubricType.EARNING);
         Rubric absence = requireRubric(rubrics, request.absenceRubricId(), payroll.getCompanyId(), RubricType.DEDUCTION);
+        Rubric inss = requireRubric(rubrics, request.inssRubricId(), payroll.getCompanyId(), RubricType.DEDUCTION);
+        if (inss.isSubjectToInss() || inss.isSubjectToIrrf() || inss.isSubjectToFgts()) {
+            throw invalid("The INSS deduction rubric must not generate tax bases.");
+        }
+        if (contracts.stream().map(Contract::employeeId).distinct().count() != contracts.size()) {
+            throw invalid("Multiple contracts for the same employee require consolidated INSS calculation.");
+        }
+        var table = inssCalculator.requireTable(payroll.getPeriod());
         var contractIds = contracts.stream().map(Contract::contractId).toList();
         var attendance = attendanceRepository.findByPeriodAndContractIdIn(payroll.getPeriod(), contractIds).stream()
             .collect(Collectors.toMap(AttendanceSummary::getContractId, Function.identity()));
@@ -88,12 +99,13 @@ public class RegularPayrollCalculator {
             if (summary == null) {
                 throw invalid("Attendance summary is missing for contract " + contract.contractId() + ".");
             }
-            return calculate(payroll, contract, summary, salary, overtime, absence, request.overtimeMultiplier());
+            return calculate(payroll, contract, summary, salary, overtime, absence, inss, table, request.overtimeMultiplier());
         }).toList();
     }
 
-    private static Payslip calculate(Payroll payroll, Contract contract, AttendanceSummary attendance,
-                                     Rubric salary, Rubric overtime, Rubric absence, BigDecimal multiplier) {
+    private Payslip calculate(Payroll payroll, Contract contract, AttendanceSummary attendance,
+                                     Rubric salary, Rubric overtime, Rubric absence, Rubric inss,
+                                     InssTable table, BigDecimal multiplier) {
         long activeDays = ChronoUnit.DAYS.between(contract.periodStart(), contract.periodEnd()) + 1;
         BigDecimal salaryDays = contract.salaryPeriods().stream()
             .map(segment -> segment.salary().multiply(
@@ -129,9 +141,17 @@ public class RegularPayrollCalculator {
         if (earnings.precision() > 19 || absenceDeduction.precision() > 19) {
             throw invalid("Calculated totals exceed the supported range for contract " + contract.contractId() + ".");
         }
+        BigDecimal inssBase = (salary.isSubjectToInss() ? base : BigDecimal.ZERO)
+            .add(overtime.isSubjectToInss() ? overtimePay : BigDecimal.ZERO)
+            .subtract(absence.isSubjectToInss() ? absenceDeduction : BigDecimal.ZERO);
+        var contribution = inssCalculator.calculate(inssBase, table);
+        payslip.setInssCalculation(contribution);
+        payslip.getItems().add(new PayslipDtos.ItemRequest(inss.getId(), contribution.contributionBase(),
+            contribution.amount()).toItem(inss));
+        BigDecimal deductions = absenceDeduction.add(contribution.amount());
         payslip.setTotalEarnings(earnings);
-        payslip.setTotalDeductions(absenceDeduction);
-        payslip.setNetPay(earnings.subtract(absenceDeduction));
+        payslip.setTotalDeductions(deductions);
+        payslip.setNetPay(earnings.subtract(deductions));
         return payslip;
     }
 

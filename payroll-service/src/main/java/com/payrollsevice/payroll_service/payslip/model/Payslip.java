@@ -5,6 +5,9 @@ import java.util.List;
 import java.util.UUID;
 import java.math.BigDecimal;
 import com.payrollsevice.payroll_service.processing.model.Payroll;
+import com.payrollsevice.payroll_service.inss.InssCalculation;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
@@ -49,6 +52,10 @@ public class Payslip {
 
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal netPay;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "inss_calculation")
+    private InssCalculation inssCalculation;
 
     @ElementCollection
     @CollectionTable(name = "TB_PAYSLIP_ITEM", joinColumns = @JoinColumn(name = "payslip_id", nullable = false))
