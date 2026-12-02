@@ -192,7 +192,9 @@ class PayrollControllerTests {
         UUID salary = createRubric(companyId, "SALARY", RubricType.EARNING);
         UUID overtime = createRubric(companyId, "OVERTIME", RubricType.EARNING);
         UUID absence = createRubric(companyId, "ABSENCE", RubricType.DEDUCTION);
-        var request = new PayrollDtos.CalculationRequest(salary, overtime, absence, new BigDecimal("1.50"));
+        var request = new PayrollDtos.CalculationRequest(salary, overtime, absence,
+            createRubric(companyId, "INSS", RubricType.DEDUCTION), new BigDecimal("1.50"));
+        jdbc.update("UPDATE tb_rubric SET subject_to_inss = true WHERE id IN (?, ?, ?)", salary, overtime, absence);
         String route = "/payroll/{id}/calculation-preview";
         RestClient finance = financeClient(payroll.id());
         when(jwtDecoder.decode("invalid-preview-token")).thenThrow(new BadJwtException("Invalid test token."));
@@ -227,10 +229,10 @@ class PayrollControllerTests {
             assertThat(payslip.contractId()).isEqualTo(contractId);
             assertThat(payslip.appliedBaseSalary()).isEqualByComparingTo("1700.00");
             assertThat(payslip.totalEarnings()).isEqualByComparingTo("1751.00");
-            assertThat(payslip.totalDeductions()).isEqualByComparingTo("17.00");
-            assertThat(payslip.netPay()).isEqualByComparingTo("1734.00");
+            assertThat(payslip.totalDeductions()).isEqualByComparingTo("148.74");
+            assertThat(payslip.netPay()).isEqualByComparingTo("1602.26");
             assertThat(payslip.items()).extracting(PayslipDtos.ItemResponse::rubricId)
-                .containsExactly(salary, overtime, absence);
+                .containsExactly(salary, overtime, absence, request.inssRubricId());
         });
         assertThat(repository.findById(payroll.id()).orElseThrow().getStatus()).isEqualTo(PayrollStatus.DRAFT);
         var calculated = financeClient(payroll.id()).post().uri("/payroll/{id}/calculate", payroll.id()).body(request)
@@ -242,8 +244,10 @@ class PayrollControllerTests {
             var persisted = financeClient(payroll.id()).get().uri("/payslip/{id}", payslip.id())
                 .retrieve().body(PayslipDtos.Response.class);
             assertThat(persisted.netPay()).isEqualByComparingTo(payslip.netPay());
+            assertThat(persisted.inssCalculation()).isEqualTo(preview[0].inssCalculation());
+            assertThat(persisted.inssCalculation().remunerationBase()).isEqualByComparingTo("1734.00");
             assertThat(persisted.items()).extracting(PayslipDtos.ItemResponse::rubricId)
-                .containsExactly(salary, overtime, absence);
+                .containsExactly(salary, overtime, absence, request.inssRubricId());
         });
         assertThat(repository.findById(payroll.id()).orElseThrow().getStatus()).isEqualTo(PayrollStatus.CALCULATED);
         assertThat(financeClient(payroll.id()).post().uri("/payroll/{id}/calculate", payroll.id()).body(request)
@@ -824,7 +828,8 @@ class PayrollControllerTests {
         var request = new PayrollDtos.CalculationRequest(
             createRubric(companyId, "SALARY", RubricType.EARNING),
             createRubric(companyId, "OVERTIME", RubricType.EARNING),
-            createRubric(companyId, "ABSENCE", RubricType.DEDUCTION), new BigDecimal("1.50"));
+            createRubric(companyId, "ABSENCE", RubricType.DEDUCTION),
+            createRubric(companyId, "INSS", RubricType.DEDUCTION), new BigDecimal("1.50"));
         return new CalculationFixture(payroll.id(), contracts.getFirst().contractId(), contracts.getLast().contractId(),
             request);
     }
