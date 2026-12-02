@@ -37,13 +37,10 @@ import com.payrollsevice.payroll_service.inss.InssCalculator;
 import com.payrollsevice.payroll_service.inss.InssTable;
 import com.payrollsevice.payroll_service.irrf.IrrfCalculator;
 import com.payrollsevice.payroll_service.irrf.IrrfTable;
-import com.payrollsevice.payroll_service.fgts.FgtsCalculator;
-import com.payrollsevice.payroll_service.fgts.FgtsRule;
 
 @Service
 @RequiredArgsConstructor
 public class RegularPayrollCalculator {
-    private final FgtsCalculator fgtsCalculator;
     private final InssCalculator inssCalculator;
     private final IrrfCalculator irrfCalculator;
     private final PayrollRepository payrollRepository;
@@ -105,7 +102,6 @@ public class RegularPayrollCalculator {
             throw invalid("Multiple contracts for the same employee require consolidated INSS calculation.");
         }
         var table = inssCalculator.requireTable(payroll.getPeriod());
-        var fgtsRule = fgtsCalculator.requireRule(payroll.getPeriod());
         var contractIds = contracts.stream().map(Contract::contractId).toList();
         var attendance = attendanceRepository.findByPeriodAndContractIdIn(payroll.getPeriod(), contractIds).stream()
             .collect(Collectors.toMap(AttendanceSummary::getContractId, Function.identity()));
@@ -119,13 +115,13 @@ public class RegularPayrollCalculator {
             if (summary == null) {
                 throw invalid("Attendance summary is missing for contract " + contract.contractId() + ".");
             }
-            return calculate(payroll, contract, summary, salary, overtime, absence, inss, irrf, table, irrfTable, fgtsRule, request);
+            return calculate(payroll, contract, summary, salary, overtime, absence, inss, irrf, table, irrfTable, request);
         }).toList();
     }
 
     private Payslip calculate(Payroll payroll, Contract contract, AttendanceSummary attendance,
                                      Rubric salary, Rubric overtime, Rubric absence, Rubric inss, Rubric irrf,
-                                     InssTable table, IrrfTable irrfTable, FgtsRule fgtsRule, CalculationRequest request) {
+                                     InssTable table, IrrfTable irrfTable, CalculationRequest request) {
         long activeDays = ChronoUnit.DAYS.between(contract.periodStart(), contract.periodEnd()) + 1;
         BigDecimal salaryDays = contract.salaryPeriods().stream()
             .map(segment -> segment.salary().multiply(
@@ -178,10 +174,6 @@ public class RegularPayrollCalculator {
         payslip.setIrrfPaymentMonth(request.paymentDate().withDayOfMonth(1));
         payslip.getItems().add(new PayslipDtos.ItemRequest(irrf.getId(), null,
             incomeTax.amount()).toItem(irrf));
-        BigDecimal fgtsBase = (salary.isSubjectToFgts() ? base : BigDecimal.ZERO)
-            .add(overtime.isSubjectToFgts() ? overtimePay : BigDecimal.ZERO)
-            .subtract(absence.isSubjectToFgts() ? absenceDeduction : BigDecimal.ZERO);
-        payslip.setFgtsCalculation(fgtsCalculator.calculate(fgtsBase, payroll.getPeriod(), fgtsRule));
         BigDecimal deductions = absenceDeduction.add(contribution.amount()).add(incomeTax.amount());
         if (deductions.precision() > 19) {
             throw invalid("Calculated deductions exceed the supported range.");
