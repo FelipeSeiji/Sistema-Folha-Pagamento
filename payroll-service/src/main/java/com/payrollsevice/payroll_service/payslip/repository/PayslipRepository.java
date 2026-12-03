@@ -19,14 +19,18 @@ import com.payrollsevice.payroll_service.payslip.model.Payslip;
 import jakarta.persistence.LockModeType;
 
 public interface PayslipRepository extends JpaRepository<Payslip, UUID> {
-    List<Payslip> findByPayrollId(UUID payrollId);
+    @Query("select p from Payslip p where p.payroll.id = :payrollId and p.current = true")
+    List<Payslip> findByPayrollId(@Param("payrollId") UUID payrollId);
 
-    boolean existsByIrrfCompanyIdAndIrrfEmployeeIdAndIrrfPaymentMonthAndPayrollIdNot(
+    List<Payslip> findByPayrollIdAndRevision(UUID payrollId, int revision);
+
+    boolean existsByIrrfCompanyIdAndIrrfEmployeeIdAndIrrfPaymentMonthAndPayrollIdNotAndCurrentTrue(
         UUID companyId, UUID employeeId, LocalDate paymentMonth, UUID payrollId);
 
-    Page<Payslip> findByPayrollCompanyIdIn(Collection<UUID> companyIds, Pageable pageable);
+    @Query("select p from Payslip p where p.payroll.companyId in :companyIds and p.current = true")
+    Page<Payslip> findByPayrollCompanyIdIn(@Param("companyIds") Collection<UUID> companyIds, Pageable pageable);
 
-    @Query("select p.id from Payslip p where p.payroll.id = :payrollId")
+    @Query("select p.id from Payslip p where p.payroll.id = :payrollId and p.current = true")
     List<UUID> findIdsByPayrollId(@Param("payrollId") UUID payrollId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -36,7 +40,7 @@ public interface PayslipRepository extends JpaRepository<Payslip, UUID> {
         select count(p) as payslipCount, coalesce(sum(p.totalEarnings), 0) as totalEarnings,
                coalesce(sum(p.totalDeductions), 0) as totalDeductions, coalesce(sum(p.netPay), 0) as netPay
         from Payslip p
-        where p.payroll.id = :payrollId
+        where p.payroll.id = :payrollId and p.current = true
         """)
     PayslipTotals summarizeByPayrollId(@Param("payrollId") UUID payrollId);
 

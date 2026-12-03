@@ -68,7 +68,7 @@ class CalculationSnapshotIntegrationTests {
         var fixture = fixture(2);
         var preview = calculator.preview(fixture.id(), fixture.request(), fixture.principal());
         assertThat(preview.getFirst().totalEarnings()).isEqualByComparingTo("6410.25");
-        assertThat(calculations.existsById(fixture.id())).isFalse();
+        assertThat(calculations.existsByPayrollId(fixture.id())).isFalse();
         assertThat(payslips.findByPayrollId(fixture.id())).isEmpty();
         var result = calculator.calculate(fixture.id(), fixture.request(), fixture.principal());
         var response = client(fixture.principal()).get().uri("/payroll/{id}/calculation-snapshot", fixture.id())
@@ -166,7 +166,7 @@ class CalculationSnapshotIntegrationTests {
             assertThat(client(fixture.principal()).get().uri("/payroll/{id}/" + route, fixture.id())
                 .<Integer>exchange((sent, response) -> response.getStatusCode().value())).isEqualTo(409);
         }
-        assertThat(calculations.existsById(fixture.id())).isFalse();
+        assertThat(calculations.existsByPayrollId(fixture.id())).isFalse();
     }
 
     @Test
@@ -201,7 +201,7 @@ class CalculationSnapshotIntegrationTests {
         try {
             assertThatThrownBy(() -> calculator.calculate(fixture.id(), fixture.request(), fixture.principal()))
                 .isInstanceOf(DataIntegrityViolationException.class);
-            assertThat(calculations.existsById(fixture.id())).isFalse();
+            assertThat(calculations.existsByPayrollId(fixture.id())).isFalse();
             assertThat(payslips.findByPayrollId(fixture.id())).isEmpty();
             assertThat(payrolls.findById(fixture.id()).orElseThrow().getStatus()).isEqualTo(PayrollStatus.DRAFT);
         } finally {

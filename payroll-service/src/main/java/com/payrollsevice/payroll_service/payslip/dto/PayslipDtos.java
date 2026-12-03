@@ -48,13 +48,13 @@ public final class PayslipDtos {
     }
 
     public record Response(
-        UUID id, UUID payrollId, UUID contractId, BigDecimal appliedBaseSalary,
+        UUID id, UUID payrollId, UUID contractId, int revision, boolean current, BigDecimal appliedBaseSalary,
         BigDecimal totalEarnings, BigDecimal totalDeductions, BigDecimal netPay, List<ItemResponse> items, InssCalculation inssCalculation,
         IrrfCalculation irrfCalculation, FgtsCalculation fgtsCalculation
     ) {
         public static Response from(Payslip entity) {
             return new Response(entity.getId(), entity.getPayroll().getId(), entity.getContractId(),
-                entity.getAppliedBaseSalary(), entity.getTotalEarnings(), entity.getTotalDeductions(), entity.getNetPay(),
+                entity.getRevision(), Boolean.TRUE.equals(entity.getCurrent()), entity.getAppliedBaseSalary(), entity.getTotalEarnings(), entity.getTotalDeductions(), entity.getNetPay(),
                 entity.getItems().stream().map(ItemResponse::from).toList(), entity.getInssCalculation(), entity.getIrrfCalculation(),
                 entity.getFgtsCalculation());
         }
