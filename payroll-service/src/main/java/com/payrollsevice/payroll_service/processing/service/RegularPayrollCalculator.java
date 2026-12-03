@@ -26,6 +26,7 @@ import com.payrollsevice.payroll_service.payslip.model.Payslip;
 import com.payrollsevice.payroll_service.payslip.model.PayslipItem;
 import com.payrollsevice.payroll_service.payslip.repository.PayslipRepository;
 import com.payrollsevice.payroll_service.processing.dto.PayrollDtos.CalculationRequest;
+import com.payrollsevice.payroll_service.processing.dto.PayrollDtos;
 import com.payrollsevice.payroll_service.processing.model.CalculationSnapshot;
 import com.payrollsevice.payroll_service.processing.model.Payroll;
 import com.payrollsevice.payroll_service.processing.model.Payroll.Snapshot.Contract;
@@ -62,23 +63,53 @@ public class RegularPayrollCalculator {
         Payroll payroll = payrollRepository.findForUpdateById(payrollId)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Payroll not found."));
         PayrollCompanyAccess.require(principal, payroll.getCompanyId());
-        if (payroll.getStatus() != PayrollStatus.DRAFT || calculationRepository.existsById(payrollId)) {
+        if (payroll.getStatus() != PayrollStatus.DRAFT || calculationRepository.existsByPayrollId(payrollId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Only draft payrolls without a calculation snapshot can be calculated.");
         }
+        return persistRevision(payroll, request, 1, null, principal.getSubject());
+    }
+
+    @Transactional
+    public List<PayslipDtos.Response> correct(UUID payrollId, PayrollDtos.CorrectionRequest request, Jwt principal) {
+        var payroll = payrollRepository.findForUpdateById(payrollId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Payroll not found."));
+        PayrollCompanyAccess.require(principal, payroll.getCompanyId());
+        if (payroll.getStatus() != PayrollStatus.CALCULATED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only calculated payrolls can be corrected before closing.");
+        }
+        if (request.expectedRevision() == null || request.expectedRevision() != payroll.getCalculationRevision()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "The calculation revision has changed. Review the current payroll first.");
+        }
+        if (request.reason() == null || request.reason().isBlank()) throw invalid("A correction reason is required.");
+        if (calculationRepository.findByPayrollIdAndRevision(payrollId, payroll.getCalculationRevision()).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Historical inputs are required before this payroll can be corrected.");
+        }
+        return persistRevision(payroll, request.calculation(), payroll.getCalculationRevision() + 1,
+            request.reason(), principal.getSubject());
+    }
+
+    private List<PayslipDtos.Response> persistRevision(Payroll payroll, CalculationRequest request,
+            int revision, String reason, String actor) {
         var snapshot = capture(payroll, request);
         var results = RegularPayrollCalculationV1.calculate(snapshot);
         var contracts = snapshot.personnel().contracts().stream()
             .collect(Collectors.toMap(Contract::contractId, Function.identity()));
-        var payslips = results.stream().map(result -> toPayslip(payroll, contracts.get(result.contractId()), result, request)).toList();
-        calculationRepository.saveAndFlush(new PayrollCalculation(payrollId, snapshot));
+        var payslips = results.stream().map(result -> toPayslip(payroll, contracts.get(result.contractId()),
+            result, request, revision)).toList();
+        if (revision > 1) {
+            payslipRepository.findByPayrollId(payroll.getId()).forEach(previous -> previous.setCurrent(null));
+            payslipRepository.flush();
+        }
+        calculationRepository.saveAndFlush(new PayrollCalculation(payroll.getId(), revision, reason, actor, snapshot));
+        payroll.setCalculationRevision(revision);
         payroll.setStatus(PayrollStatus.CALCULATED);
         return payslipRepository.saveAllAndFlush(payslips).stream().map(PayslipDtos.Response::from).toList();
     }
 
     @Transactional(readOnly = true)
     public CalculationSnapshot snapshot(UUID payrollId, Jwt principal) {
-        requirePayroll(payrollId, principal);
-        return calculationRepository.findById(payrollId).map(PayrollCalculation::getSnapshot)
+        var payroll = requirePayroll(payrollId, principal);
+        return calculationRepository.findByPayrollIdAndRevision(payrollId, payroll.getCalculationRevision()).map(PayrollCalculation::getSnapshot)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT,
                 "No historical calculation inputs are available for this payroll."));
     }
@@ -86,6 +117,30 @@ public class RegularPayrollCalculator {
     @Transactional(readOnly = true)
     public List<PayslipDtos.Preview> replay(UUID payrollId, Jwt principal) {
         return RegularPayrollCalculationV1.calculate(snapshot(payrollId, principal));
+    }
+
+    @Transactional(readOnly = true)
+    public List<PayrollDtos.RevisionSummary> revisions(UUID payrollId, Jwt principal) {
+        requirePayroll(payrollId, principal);
+        return calculationRepository.findByPayrollIdOrderByRevisionAsc(payrollId).stream()
+            .map(PayrollDtos.RevisionSummary::from).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public PayrollDtos.RevisionResponse revision(UUID payrollId, int revision, Jwt principal) {
+        requirePayroll(payrollId, principal);
+        var calculation = calculationRepository.findByPayrollIdAndRevision(payrollId, revision)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Calculation revision not found."));
+        return new PayrollDtos.RevisionResponse(PayrollDtos.RevisionSummary.from(calculation), calculation.getSnapshot(),
+            payslipRepository.findByPayrollIdAndRevision(payrollId, revision).stream().map(PayslipDtos.Response::from).toList());
+    }
+
+    @Transactional(readOnly = true)
+    public List<PayslipDtos.Preview> replayRevision(UUID payrollId, int revision, Jwt principal) {
+        requirePayroll(payrollId, principal);
+        var snapshot = calculationRepository.findByPayrollIdAndRevision(payrollId, revision).map(PayrollCalculation::getSnapshot)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Calculation revision not found."));
+        return RegularPayrollCalculationV1.calculate(snapshot);
     }
 
     private Payroll requirePayroll(UUID payrollId, Jwt principal) {
@@ -134,7 +189,7 @@ public class RegularPayrollCalculator {
             .collect(Collectors.toMap(AttendanceSummary::getContractId, Function.identity()));
 
         var capturedAttendance = contracts.stream().map(contract -> {
-            if (payslipRepository.existsByIrrfCompanyIdAndIrrfEmployeeIdAndIrrfPaymentMonthAndPayrollIdNot(
+            if (payslipRepository.existsByIrrfCompanyIdAndIrrfEmployeeIdAndIrrfPaymentMonthAndPayrollIdNotAndCurrentTrue(
                     payroll.getCompanyId(), contract.employeeId(), request.paymentDate().withDayOfMonth(1), payroll.getId())) {
                 throw invalid("Another payroll exists for this employee and payment month; accumulated IRRF is not supported.");
             }
@@ -151,9 +206,10 @@ public class RegularPayrollCalculator {
             InssTable.Definition.from(table), IrrfTable.Definition.from(irrfTable), FgtsRule.Definition.from(fgtsRule));
     }
 
-    private Payslip toPayslip(Payroll payroll, Contract contract, PayslipDtos.Preview result, CalculationRequest request) {
+    private Payslip toPayslip(Payroll payroll, Contract contract, PayslipDtos.Preview result, CalculationRequest request, int revision) {
         var payslip = new Payslip();
         payslip.setPayroll(payroll);
+        payslip.setRevision(revision);
         payslip.setContractId(result.contractId());
         payslip.setAppliedBaseSalary(result.appliedBaseSalary());
         payslip.setTotalEarnings(result.totalEarnings());

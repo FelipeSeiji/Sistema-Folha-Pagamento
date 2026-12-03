@@ -48,6 +48,9 @@ public class Payroll {
     @Column(nullable = false, length = 30)
     private PayrollStatus status = PayrollStatus.DRAFT;
 
+    @Column(nullable = false)
+    private int calculationRevision;
+
     @Column(name = "snapshot_captured_at", nullable = false, updatable = false)
     private Instant snapshotCapturedAt;
 

@@ -41,6 +41,13 @@ public class Payslip {
     @JoinColumn(name = "payroll_id", nullable = false)
     private Payroll payroll;
 
+    @Column(nullable = false)
+    private int revision = 1;
+
+    // TRUE is current; NULL permits multiple historical rows under SQL unique constraints.
+    @Column(name = "is_current")
+    private Boolean current = Boolean.TRUE;
+
     @Column(name = "contract_id", nullable = false)
     private UUID contractId;
 

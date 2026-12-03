@@ -92,6 +92,35 @@ public class PayrollController {
         return calculator.calculate(id, request, principal);
     }
 
+    @PostMapping("/{id}/calculation-corrections")
+    public List<PayslipDtos.Response> correctCalculation(
+        @PathVariable("id") UUID id, @AuthenticationPrincipal Jwt principal,
+        @Valid @RequestBody PayrollDtos.CorrectionRequest request
+    ) {
+        return calculator.correct(id, request, principal);
+    }
+
+    @GetMapping("/{id}/calculation-revisions")
+    public ResponseEntity<List<PayrollDtos.RevisionSummary>> calculationRevisions(
+        @PathVariable("id") UUID id, @AuthenticationPrincipal Jwt principal
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(calculator.revisions(id, principal));
+    }
+
+    @GetMapping("/{id}/calculation-revisions/{revision}")
+    public ResponseEntity<PayrollDtos.RevisionResponse> calculationRevision(
+        @PathVariable("id") UUID id, @PathVariable("revision") int revision, @AuthenticationPrincipal Jwt principal
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(calculator.revision(id, revision, principal));
+    }
+
+    @GetMapping("/{id}/calculation-revisions/{revision}/replay")
+    public ResponseEntity<List<PayslipDtos.Preview>> replayRevision(
+        @PathVariable("id") UUID id, @PathVariable("revision") int revision, @AuthenticationPrincipal Jwt principal
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(calculator.replayRevision(id, revision, principal));
+    }
+
     @PostMapping("/{id}/close")
     public PayrollDtos.Response close(@PathVariable("id") UUID id, @AuthenticationPrincipal Jwt principal) {
         return payrollService.close(id, principal);

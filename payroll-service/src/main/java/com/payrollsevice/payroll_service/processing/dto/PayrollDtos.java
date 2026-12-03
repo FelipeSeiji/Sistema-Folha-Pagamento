@@ -3,6 +3,14 @@ package com.payrollsevice.payroll_service.processing.dto;
 import java.math.BigDecimal;
 import java.time.YearMonth;
 import java.time.LocalDate;
+import java.time.Instant;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Positive;
+import com.payrollsevice.payroll_service.processing.model.PayrollCalculation;
+import com.payrollsevice.payroll_service.processing.model.CalculationSnapshot;
+import com.payrollsevice.payroll_service.payslip.dto.PayslipDtos;
 import java.util.List;
 import java.util.UUID;
 
@@ -33,6 +41,21 @@ public final class PayrollDtos {
     ) {
     }
 
+    public record CorrectionRequest(@NotBlank @Size(max = 1000) String reason,
+                                    @NotNull @Positive Integer expectedRevision,
+                                    @NotNull @Valid CalculationRequest calculation) {
+        public CorrectionRequest { reason = reason == null ? null : reason.trim(); }
+    }
+
+    public record RevisionSummary(int revision, Instant calculatedAt, String reason, String actor) {
+        public static RevisionSummary from(PayrollCalculation calculation) {
+            return new RevisionSummary(calculation.getRevision(), calculation.getSnapshot().capturedAt(),
+                calculation.getReason(), calculation.getActor());
+        }
+    }
+
+    public record RevisionResponse(RevisionSummary metadata, CalculationSnapshot snapshot, List<PayslipDtos.Response> payslips) {}
+
     public record FinanceReport(YearMonth period, List<FinanceReportEntry> entries, BigDecimal totalNetPay) {
     }
 
@@ -48,10 +71,10 @@ public final class PayrollDtos {
         }
     }
 
-    public record Response(UUID id, UUID companyId, YearMonth period, PayrollType type, PayrollStatus status) {
+    public record Response(UUID id, UUID companyId, YearMonth period, PayrollType type, PayrollStatus status, int calculationRevision) {
         public static Response from(Payroll payroll) {
             return new Response(payroll.getId(), payroll.getCompanyId(), YearMonth.from(payroll.getPeriod()),
-                payroll.getType(), payroll.getStatus());
+                payroll.getType(), payroll.getStatus(), payroll.getCalculationRevision());
         }
     }
 }
