@@ -27,12 +27,16 @@ public class IrrfCalculator {
     }
 
     public IrrfCalculation calculate(BigDecimal remuneration, BigDecimal inss, LocalDate paymentDate, IrrfTable table) {
+        return calculateV1(remuneration, inss, paymentDate, IrrfTable.Definition.from(table));
+    }
+
+    public static IrrfCalculation calculateV1(BigDecimal remuneration, BigDecimal inss, LocalDate paymentDate, IrrfTable.Definition table) {
         BigDecimal income = remuneration.max(BigDecimal.ZERO).setScale(2, RoundingMode.UNNECESSARY);
         var parameters = table.parameters();
         boolean legal = inss.compareTo(parameters.simplifiedDeduction()) >= 0;
         BigDecimal deduction = legal ? inss : parameters.simplifiedDeduction();
         BigDecimal base = income.subtract(deduction).max(BigDecimal.ZERO);
-        BigDecimal tax = unroundedProgressive(base, table.getBrackets());
+        BigDecimal tax = unroundedProgressive(base, table.brackets());
         BigDecimal reduction = BigDecimal.ZERO.setScale(2);
         if (income.compareTo(parameters.fullReductionIncomeLimit()) <= 0) {
             reduction = tax.min(parameters.fullReductionLimit());
@@ -43,11 +47,11 @@ public class IrrfCalculator {
         BigDecimal afterReduction = money(tax.subtract(reduction).max(BigDecimal.ZERO));
         BigDecimal waived = afterReduction.compareTo(parameters.withholdingWaiverLimit()) <= 0
             ? afterReduction : BigDecimal.ZERO.setScale(2);
-        return new IrrfCalculation(table.getVersion(), table.getEffectiveFrom(), table.getEffectiveUntil(),
-            table.getSource(), "PROGRESSIVE_FULL_PRECISION_TRUNCATE_FINAL_2_DECIMALS", paymentDate, income, inss,
+        return new IrrfCalculation(table.version(), table.effectiveFrom(), table.effectiveUntil(),
+            table.source(), "PROGRESSIVE_FULL_PRECISION_TRUNCATE_FINAL_2_DECIMALS", paymentDate, income, inss,
             legal ? DeductionMethod.LEGAL_INSS : DeductionMethod.SIMPLIFIED, deduction, base,
             tax, reduction, money(tax), money(reduction), afterReduction, waived, afterReduction.subtract(waived),
-            parameters, table.getBrackets());
+            parameters, table.brackets());
     }
 
     static BigDecimal progressive(BigDecimal base, List<IrrfTable.Bracket> brackets) {

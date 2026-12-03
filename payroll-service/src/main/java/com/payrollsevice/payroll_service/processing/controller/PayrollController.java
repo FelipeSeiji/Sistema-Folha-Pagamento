@@ -27,6 +27,7 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import com.payrollsevice.payroll_service.payslip.document.PayslipDocumentDispatcher;
 import com.payrollsevice.payroll_service.payslip.dto.PayslipDtos;
 import com.payrollsevice.payroll_service.processing.dto.PayrollDtos;
+import com.payrollsevice.payroll_service.processing.model.CalculationSnapshot;
 import com.payrollsevice.payroll_service.processing.service.PayrollService;
 import com.payrollsevice.payroll_service.processing.service.RegularPayrollCalculator;
 
@@ -67,6 +68,20 @@ public class PayrollController {
         @Valid @RequestBody PayrollDtos.CalculationRequest request
     ) {
         return calculator.preview(id, request, principal);
+    }
+
+    @GetMapping("/{id}/calculation-snapshot")
+    public ResponseEntity<CalculationSnapshot> calculationSnapshot(
+        @PathVariable("id") UUID id, @AuthenticationPrincipal Jwt principal
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(calculator.snapshot(id, principal));
+    }
+
+    @GetMapping("/{id}/calculation-replay")
+    public ResponseEntity<List<PayslipDtos.Preview>> replayCalculation(
+        @PathVariable("id") UUID id, @AuthenticationPrincipal Jwt principal
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(calculator.replay(id, principal));
     }
 
     @PostMapping("/{id}/calculate")

@@ -27,4 +27,12 @@ public class FgtsRule {
     private String category;
     @Column(nullable = false, precision = 5, scale = 4)
     private BigDecimal rate;
+
+    public record Definition(String version, LocalDate effectiveFrom, LocalDate effectiveUntil,
+                             String source, String category, BigDecimal rate) {
+        public static Definition from(FgtsRule rule) {
+            return new Definition(rule.getVersion(), rule.getEffectiveFrom(), rule.getEffectiveUntil(),
+                rule.getSource(), rule.getCategory(), rule.getRate());
+        }
+    }
 }
