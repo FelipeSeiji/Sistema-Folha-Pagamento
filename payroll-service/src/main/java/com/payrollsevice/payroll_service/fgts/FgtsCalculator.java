@@ -27,9 +27,13 @@ public class FgtsCalculator {
     }
 
     public FgtsCalculation calculate(BigDecimal remuneration, LocalDate competence, FgtsRule rule) {
+        return calculateV1(remuneration, competence, FgtsRule.Definition.from(rule));
+    }
+
+    public static FgtsCalculation calculateV1(BigDecimal remuneration, LocalDate competence, FgtsRule.Definition rule) {
         BigDecimal base = remuneration.max(BigDecimal.ZERO).setScale(2, RoundingMode.UNNECESSARY);
-        BigDecimal amount = base.multiply(rule.getRate()).setScale(2, RoundingMode.DOWN);
-        return new FgtsCalculation(rule.getVersion(), competence, rule.getEffectiveFrom(), rule.getEffectiveUntil(),
-            rule.getSource(), rule.getCategory(), "TRUNCATE_PER_EMPLOYEE_2_DECIMALS", base, rule.getRate(), amount);
+        BigDecimal amount = base.multiply(rule.rate()).setScale(2, RoundingMode.DOWN);
+        return new FgtsCalculation(rule.version(), competence, rule.effectiveFrom(), rule.effectiveUntil(),
+            rule.source(), rule.category(), "TRUNCATE_PER_EMPLOYEE_2_DECIMALS", base, rule.rate(), amount);
     }
 }

@@ -65,4 +65,13 @@ public class IrrfTable {
         @Column(name = "upper_limit", precision = 19, scale = 2) BigDecimal upperLimit,
         @Column(nullable = false, precision = 5, scale = 4) BigDecimal rate,
         @Column(nullable = false, precision = 19, scale = 2) BigDecimal deduction) {}
+
+    public record Definition(String version, LocalDate effectiveFrom, LocalDate effectiveUntil,
+                             String source, Parameters parameters, List<Bracket> brackets) {
+        public Definition { brackets = List.copyOf(brackets); }
+        public static Definition from(IrrfTable table) {
+            return new Definition(table.getVersion(), table.getEffectiveFrom(), table.getEffectiveUntil(),
+                table.getSource(), table.parameters(), table.getBrackets());
+        }
+    }
 }

@@ -1,9 +1,6 @@
 package com.payrollsevice.payroll_service.processing.service;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.time.YearMonth;
-import java.time.temporal.ChronoUnit;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -18,27 +15,29 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.payrollsevice.payroll_service.attendanceSummary.model.AttendanceSummary;
 import com.payrollsevice.payroll_service.attendanceSummary.repository.AttendanceSummaryRepository;
-import com.payrollsevice.payroll_service.payslip.dto.PayslipDtos;
-import com.payrollsevice.payroll_service.payslip.model.Payslip;
-import com.payrollsevice.payroll_service.payslip.repository.PayslipRepository;
-import com.payrollsevice.payroll_service.processing.dto.PayrollDtos.CalculationRequest;
-import com.payrollsevice.payroll_service.processing.model.Payroll;
-import com.payrollsevice.payroll_service.processing.model.Payroll.Snapshot.Contract;
-import com.payrollsevice.payroll_service.processing.model.PayrollStatus;
-import com.payrollsevice.payroll_service.processing.repository.PayrollRepository;
-import com.payrollsevice.payroll_service.rubric.model.Rubric;
-import com.payrollsevice.payroll_service.rubric.model.RubricType;
-import com.payrollsevice.payroll_service.rubric.repository.RubricRepository;
-
-import com.payrollsevice.payroll_service.security.PayrollCompanyAccess;
-
-import lombok.RequiredArgsConstructor;
+import com.payrollsevice.payroll_service.fgts.FgtsCalculator;
+import com.payrollsevice.payroll_service.fgts.FgtsRule;
 import com.payrollsevice.payroll_service.inss.InssCalculator;
 import com.payrollsevice.payroll_service.inss.InssTable;
 import com.payrollsevice.payroll_service.irrf.IrrfCalculator;
 import com.payrollsevice.payroll_service.irrf.IrrfTable;
-import com.payrollsevice.payroll_service.fgts.FgtsCalculator;
-import com.payrollsevice.payroll_service.fgts.FgtsRule;
+import com.payrollsevice.payroll_service.payslip.dto.PayslipDtos;
+import com.payrollsevice.payroll_service.payslip.model.Payslip;
+import com.payrollsevice.payroll_service.payslip.model.PayslipItem;
+import com.payrollsevice.payroll_service.payslip.repository.PayslipRepository;
+import com.payrollsevice.payroll_service.processing.dto.PayrollDtos.CalculationRequest;
+import com.payrollsevice.payroll_service.processing.model.CalculationSnapshot;
+import com.payrollsevice.payroll_service.processing.model.Payroll;
+import com.payrollsevice.payroll_service.processing.model.Payroll.Snapshot.Contract;
+import com.payrollsevice.payroll_service.processing.model.PayrollCalculation;
+import com.payrollsevice.payroll_service.processing.model.PayrollStatus;
+import com.payrollsevice.payroll_service.processing.repository.PayrollCalculationRepository;
+import com.payrollsevice.payroll_service.processing.repository.PayrollRepository;
+import com.payrollsevice.payroll_service.rubric.model.Rubric;
+import com.payrollsevice.payroll_service.rubric.model.RubricType;
+import com.payrollsevice.payroll_service.rubric.repository.RubricRepository;
+import com.payrollsevice.payroll_service.security.PayrollCompanyAccess;
+import lombok.RequiredArgsConstructor;
 
 @Service
 @RequiredArgsConstructor
@@ -47,16 +46,15 @@ public class RegularPayrollCalculator {
     private final InssCalculator inssCalculator;
     private final IrrfCalculator irrfCalculator;
     private final PayrollRepository payrollRepository;
+    private final PayrollCalculationRepository calculationRepository;
     private final PayslipRepository payslipRepository;
     private final AttendanceSummaryRepository attendanceRepository;
     private final RubricRepository rubricRepository;
 
     @Transactional(readOnly = true)
     public List<PayslipDtos.Preview> preview(UUID payrollId, CalculationRequest request, Jwt principal) {
-        Payroll payroll = payrollRepository.findById(payrollId)
-            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Payroll not found."));
-        PayrollCompanyAccess.require(principal, payroll.getCompanyId());
-        return calculatePayslips(payroll, request).stream().map(PayslipDtos.Preview::from).toList();
+        Payroll payroll = requirePayroll(payrollId, principal);
+        return RegularPayrollCalculationV1.calculate(capture(payroll, request));
     }
 
     @Transactional
@@ -64,19 +62,44 @@ public class RegularPayrollCalculator {
         Payroll payroll = payrollRepository.findForUpdateById(payrollId)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Payroll not found."));
         PayrollCompanyAccess.require(principal, payroll.getCompanyId());
-        if (payroll.getStatus() != PayrollStatus.DRAFT) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only draft payrolls can be calculated.");
+        if (payroll.getStatus() != PayrollStatus.DRAFT || calculationRepository.existsById(payrollId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only draft payrolls without a calculation snapshot can be calculated.");
         }
-
-        List<Payslip> payslips = calculatePayslips(payroll, request);
+        var snapshot = capture(payroll, request);
+        var results = RegularPayrollCalculationV1.calculate(snapshot);
+        var contracts = snapshot.personnel().contracts().stream()
+            .collect(Collectors.toMap(Contract::contractId, Function.identity()));
+        var payslips = results.stream().map(result -> toPayslip(payroll, contracts.get(result.contractId()), result, request)).toList();
+        calculationRepository.saveAndFlush(new PayrollCalculation(payrollId, snapshot));
         payroll.setStatus(PayrollStatus.CALCULATED);
         return payslipRepository.saveAllAndFlush(payslips).stream().map(PayslipDtos.Response::from).toList();
     }
 
-    private List<Payslip> calculatePayslips(Payroll payroll, CalculationRequest request) {
+    @Transactional(readOnly = true)
+    public CalculationSnapshot snapshot(UUID payrollId, Jwt principal) {
+        requirePayroll(payrollId, principal);
+        return calculationRepository.findById(payrollId).map(PayrollCalculation::getSnapshot)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT,
+                "No historical calculation inputs are available for this payroll."));
+    }
+
+    @Transactional(readOnly = true)
+    public List<PayslipDtos.Preview> replay(UUID payrollId, Jwt principal) {
+        return RegularPayrollCalculationV1.calculate(snapshot(payrollId, principal));
+    }
+
+    private Payroll requirePayroll(UUID payrollId, Jwt principal) {
+        var payroll = payrollRepository.findById(payrollId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Payroll not found."));
+        PayrollCompanyAccess.require(principal, payroll.getCompanyId());
+        return payroll;
+    }
+
+    private CalculationSnapshot capture(Payroll payroll, CalculationRequest request) {
         var contracts = payroll.getSnapshotPayload().contracts();
         if (contracts.isEmpty()) {
-            return List.of();
+            return new CalculationSnapshot(RegularPayrollCalculationV1.VERSION, Instant.now(), payroll.getCompanyId(),
+                payroll.getPeriod(), payroll.getType(), payroll.getSnapshotPayload(), request, List.of(), List.of(), null, null, null);
         }
 
         var rubricIds = List.of(request.salaryRubricId(), request.overtimeRubricId(), request.absenceRubricId(),
@@ -110,85 +133,48 @@ public class RegularPayrollCalculator {
         var attendance = attendanceRepository.findByPeriodAndContractIdIn(payroll.getPeriod(), contractIds).stream()
             .collect(Collectors.toMap(AttendanceSummary::getContractId, Function.identity()));
 
-        return contracts.stream().map(contract -> {
+        var capturedAttendance = contracts.stream().map(contract -> {
             if (payslipRepository.existsByIrrfCompanyIdAndIrrfEmployeeIdAndIrrfPaymentMonthAndPayrollIdNot(
                     payroll.getCompanyId(), contract.employeeId(), request.paymentDate().withDayOfMonth(1), payroll.getId())) {
                 throw invalid("Another payroll exists for this employee and payment month; accumulated IRRF is not supported.");
             }
-            AttendanceSummary summary = attendance.get(contract.contractId());
-            if (summary == null) {
-                throw invalid("Attendance summary is missing for contract " + contract.contractId() + ".");
-            }
-            return calculate(payroll, contract, summary, salary, overtime, absence, inss, irrf, table, irrfTable, fgtsRule, request);
+            var summary = attendance.get(contract.contractId());
+            if (summary == null) throw invalid("Attendance summary is missing for contract " + contract.contractId() + ".");
+            return new CalculationSnapshot.Attendance(summary.getId(), summary.getCompanyId(), summary.getContractId(),
+                summary.getPeriod(), summary.getWorkedMinutes(), summary.getOvertimeMinutes(), summary.getAbsenceMinutes());
         }).toList();
+        var capturedRubrics = rubricIds.stream().map(rubrics::get).map(rubric -> new CalculationSnapshot.Rubric(
+            rubric.getId(), rubric.getCompanyId(), rubric.getCode(), rubric.getDescription(), rubric.getType(),
+            rubric.isSubjectToInss(), rubric.isSubjectToIrrf(), rubric.isSubjectToFgts())).toList();
+        return new CalculationSnapshot(RegularPayrollCalculationV1.VERSION, Instant.now(), payroll.getCompanyId(),
+            payroll.getPeriod(), payroll.getType(), payroll.getSnapshotPayload(), request, capturedAttendance, capturedRubrics,
+            InssTable.Definition.from(table), IrrfTable.Definition.from(irrfTable), FgtsRule.Definition.from(fgtsRule));
     }
 
-    private Payslip calculate(Payroll payroll, Contract contract, AttendanceSummary attendance,
-                                     Rubric salary, Rubric overtime, Rubric absence, Rubric inss, Rubric irrf,
-                                     InssTable table, IrrfTable irrfTable, FgtsRule fgtsRule, CalculationRequest request) {
-        long activeDays = ChronoUnit.DAYS.between(contract.periodStart(), contract.periodEnd()) + 1;
-        BigDecimal salaryDays = contract.salaryPeriods().stream()
-            .map(segment -> segment.salary().multiply(
-                BigDecimal.valueOf(ChronoUnit.DAYS.between(segment.from(), segment.until()) + 1)))
-            .reduce(BigDecimal.ZERO, BigDecimal::add);
-        int monthDays = YearMonth.from(payroll.getPeriod()).lengthOfMonth();
-        BigDecimal base = divideMoney(salaryDays, monthDays);
-        long averageDivisor = activeDays * contract.monthlyWorkHours() * 60L;
-        if (averageDivisor <= 0) {
-            throw invalid("Invalid working hours or dates for contract " + contract.contractId() + ".");
-        }
-
-        BigDecimal overtimePay = divideMoney(
-            salaryDays.multiply(BigDecimal.valueOf(attendance.getOvertimeMinutes())).multiply(request.overtimeMultiplier()), averageDivisor);
-        BigDecimal absenceDeduction = divideMoney(
-            salaryDays.multiply(BigDecimal.valueOf(attendance.getAbsenceMinutes())), averageDivisor);
-
-        Payslip payslip = new Payslip();
+    private Payslip toPayslip(Payroll payroll, Contract contract, PayslipDtos.Preview result, CalculationRequest request) {
+        var payslip = new Payslip();
         payslip.setPayroll(payroll);
-        payslip.setContractId(contract.contractId());
-        payslip.setAppliedBaseSalary(base);
-        payslip.getItems().add(new PayslipDtos.ItemRequest(salary.getId(), null, base).toItem(salary));
-        if (attendance.getOvertimeMinutes() > 0) {
-            payslip.getItems().add(new PayslipDtos.ItemRequest(overtime.getId(),
-                BigDecimal.valueOf(attendance.getOvertimeMinutes()), overtimePay).toItem(overtime));
-        }
-        if (attendance.getAbsenceMinutes() > 0) {
-            payslip.getItems().add(new PayslipDtos.ItemRequest(absence.getId(),
-                BigDecimal.valueOf(attendance.getAbsenceMinutes()), absenceDeduction).toItem(absence));
-        }
-
-        BigDecimal earnings = base.add(overtimePay);
-        if (earnings.precision() > 19 || absenceDeduction.precision() > 19) {
-            throw invalid("Calculated totals exceed the supported range for contract " + contract.contractId() + ".");
-        }
-        BigDecimal inssBase = (salary.isSubjectToInss() ? base : BigDecimal.ZERO)
-            .add(overtime.isSubjectToInss() ? overtimePay : BigDecimal.ZERO)
-            .subtract(absence.isSubjectToInss() ? absenceDeduction : BigDecimal.ZERO);
-        var contribution = inssCalculator.calculate(inssBase, table);
-        payslip.setInssCalculation(contribution);
-        payslip.getItems().add(new PayslipDtos.ItemRequest(inss.getId(), contribution.contributionBase(),
-            contribution.amount()).toItem(inss));
-        BigDecimal taxableIncome = (salary.isSubjectToIrrf() ? base : BigDecimal.ZERO)
-            .add(overtime.isSubjectToIrrf() ? overtimePay : BigDecimal.ZERO)
-            .subtract(absence.isSubjectToIrrf() ? absenceDeduction : BigDecimal.ZERO);
-        var incomeTax = irrfCalculator.calculate(taxableIncome, contribution.amount(), request.paymentDate(), irrfTable);
-        payslip.setIrrfCalculation(incomeTax);
+        payslip.setContractId(result.contractId());
+        payslip.setAppliedBaseSalary(result.appliedBaseSalary());
+        payslip.setTotalEarnings(result.totalEarnings());
+        payslip.setTotalDeductions(result.totalDeductions());
+        payslip.setNetPay(result.netPay());
+        payslip.setInssCalculation(result.inssCalculation());
+        payslip.setIrrfCalculation(result.irrfCalculation());
+        payslip.setFgtsCalculation(result.fgtsCalculation());
         payslip.setIrrfCompanyId(payroll.getCompanyId());
         payslip.setIrrfEmployeeId(contract.employeeId());
         payslip.setIrrfPaymentMonth(request.paymentDate().withDayOfMonth(1));
-        payslip.getItems().add(new PayslipDtos.ItemRequest(irrf.getId(), null,
-            incomeTax.amount()).toItem(irrf));
-        BigDecimal fgtsBase = (salary.isSubjectToFgts() ? base : BigDecimal.ZERO)
-            .add(overtime.isSubjectToFgts() ? overtimePay : BigDecimal.ZERO)
-            .subtract(absence.isSubjectToFgts() ? absenceDeduction : BigDecimal.ZERO);
-        payslip.setFgtsCalculation(fgtsCalculator.calculate(fgtsBase, payroll.getPeriod(), fgtsRule));
-        BigDecimal deductions = absenceDeduction.add(contribution.amount()).add(incomeTax.amount());
-        if (deductions.precision() > 19) {
-            throw invalid("Calculated deductions exceed the supported range.");
+        for (var calculated : result.items()) {
+            var item = new PayslipItem();
+            item.setRubric(rubricRepository.getReferenceById(calculated.rubricId()));
+            item.setAppliedCode(calculated.appliedCode());
+            item.setAppliedDescription(calculated.appliedDescription());
+            item.setAppliedType(calculated.appliedType());
+            item.setReference(calculated.reference());
+            item.setAmount(calculated.amount());
+            payslip.getItems().add(item);
         }
-        payslip.setTotalEarnings(earnings);
-        payslip.setTotalDeductions(deductions);
-        payslip.setNetPay(earnings.subtract(deductions));
         return payslip;
     }
 
@@ -198,10 +184,6 @@ public class RegularPayrollCalculator {
             throw invalid("Rubric " + id + " must belong to the payroll company and have type " + type + ".");
         }
         return rubric;
-    }
-
-    private static BigDecimal divideMoney(BigDecimal amount, long divisor) {
-        return amount.divide(BigDecimal.valueOf(divisor), 2, RoundingMode.HALF_UP);
     }
 
     private static ResponseStatusException invalid(String message) {

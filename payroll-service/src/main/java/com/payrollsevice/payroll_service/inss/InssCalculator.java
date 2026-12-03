@@ -24,11 +24,15 @@ public class InssCalculator {
     }
 
     public InssCalculation calculate(BigDecimal remuneration, InssTable table) {
+        return calculateV1(remuneration, InssTable.Definition.from(table));
+    }
+
+    public static InssCalculation calculateV1(BigDecimal remuneration, InssTable.Definition table) {
         BigDecimal base = remuneration.max(BigDecimal.ZERO).setScale(2, RoundingMode.UNNECESSARY);
-        BigDecimal capped = base.min(table.getBrackets().getLast().upperLimit());
-        return new InssCalculation(table.getVersion(), table.getEffectiveFrom(), table.getEffectiveUntil(),
-            table.getSource(), "TRUNCATE_EACH_BRACKET_2_DECIMALS", base, capped,
-            progressive(capped, table.getBrackets()), table.getBrackets());
+        BigDecimal capped = base.min(table.brackets().getLast().upperLimit());
+        return new InssCalculation(table.version(), table.effectiveFrom(), table.effectiveUntil(),
+            table.source(), "TRUNCATE_EACH_BRACKET_2_DECIMALS", base, capped,
+            progressive(capped, table.brackets()), table.brackets());
     }
 
     static BigDecimal progressive(BigDecimal base, List<InssTable.Bracket> brackets) {
