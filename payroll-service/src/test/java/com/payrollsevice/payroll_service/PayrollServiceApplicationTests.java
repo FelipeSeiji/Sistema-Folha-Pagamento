@@ -23,7 +23,7 @@ class PayrollServiceApplicationTests {
             assertThat(connection.getMetaData().getDatabaseProductName()).isEqualTo("PostgreSQL");
             try (var result = statement.executeQuery("SELECT count(*) FROM flyway_schema_history WHERE success")) {
                 assertThat(result.next()).isTrue();
-                assertThat(result.getInt(1)).isEqualTo(11);
+                assertThat(result.getInt(1)).isEqualTo(12);
             }
             try (var result = statement.executeQuery("SELECT udt_name FROM information_schema.columns "
                     + "WHERE table_schema = 'public' AND table_name = 'tb_payroll' AND column_name = 'snapshot_payload'")) {
